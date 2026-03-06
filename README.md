@@ -2,6 +2,8 @@
 
 A **web3-native job board** where job postings, company profiles, and applications are owned by users and stored on [Arkiv](https://arkiv.network).
 
+**Live:** [https://arkiv-job-board.vercel.app](https://arkiv-job-board.vercel.app)
+
 - **Companies** (wallet required): Create a company profile, post jobs, edit listings, mark as filled, and see flag counts.
 - **Job seekers** (no wallet needed): Browse and search jobs, filter by status/location/employment/discipline, view company profiles, apply via external links.
 
@@ -19,7 +21,9 @@ All company and job data is stored on Arkiv (Kaolin testnet); listings are verif
 
 ## Quick start
 
-**Requirements:** Node.js 18+ and npm.
+**Use the live app:** [https://arkiv-job-board.vercel.app](https://arkiv-job-board.vercel.app)
+
+**Run locally** (Node.js 18+ and npm):
 
 ```bash
 # Install dependencies
