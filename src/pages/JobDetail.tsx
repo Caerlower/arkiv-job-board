@@ -150,7 +150,15 @@ export default function JobDetailPage() {
         <div className="space-y-4">
           <div className="rounded-lg border border-border bg-card p-6 space-y-4">
             <Button className="w-full" size="lg" asChild>
-              <a href={job.applyUrl} target="_blank" rel="noopener noreferrer">
+              <a
+                href={
+                  job.applyUrl.startsWith('http://') || job.applyUrl.startsWith('https://')
+                    ? job.applyUrl
+                    : `https://${job.applyUrl}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Apply on company site <ExternalLink className="h-4 w-4 ml-1" />
               </a>
             </Button>
