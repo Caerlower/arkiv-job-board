@@ -1,30 +1,57 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, Edit, Building2, Wallet } from 'lucide-react';
+import { Plus, Building2, Wallet, ExternalLink, Pencil, CheckCircle, Flag } from 'lucide-react';
 import { useWallet } from '@/lib/wallet';
-import { getCompanyByCurrentWallet, getCompanyJobs } from '@/lib/api';
-import type { Company, JobListing, JobStatus } from '@/lib/types';
+import { getCompanyByCurrentWallet, getCompanyJobs, updateJob, getFlagsForJob } from '@/lib/api';
+import type { Company, JobListing } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import StatusBadge from '@/components/StatusBadge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatDistanceToNow, format } from 'date-fns';
-
-const statusFilters: { value: 'ALL' | JobStatus; label: string }[] = [
-  { value: 'ALL', label: 'All' },
-  { value: 'ACTIVE', label: 'Active' },
-  { value: 'DRAFT', label: 'Draft' },
-  { value: 'FILLED', label: 'Filled' },
-  { value: 'EXPIRED', label: 'Expired' },
-];
+import { formatDistanceToNow } from 'date-fns';
+import { useAccount } from 'wagmi';
+import { toast } from 'sonner';
+import StatusBadge from '@/components/StatusBadge';
 
 export default function DashboardPage() {
   const { isConnected, walletAddress, connect } = useWallet();
+  const { address, connector } = useAccount();
   const [company, setCompany] = useState<Company | null>(null);
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<'ALL' | JobStatus>('ALL');
+  const [markingId, setMarkingId] = useState<string | null>(null);
+  const [flagCounts, setFlagCounts] = useState<Record<string, number>>({});
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (jobs.length === 0) {
+      setFlagCounts({});
+      return;
+    }
+    Promise.all(jobs.map(j => getFlagsForJob(j.id))).then(counts => {
+      const map: Record<string, number> = {};
+      jobs.forEach((j, i) => { map[j.id] = counts[i]; });
+      setFlagCounts(map);
+    });
+  }, [jobs]);
+
+  const refreshJobs = () => {
+    if (!company) return;
+    getCompanyJobs(company.id).then(setJobs);
+  };
+
+  const handleMarkFilled = async (j: JobListing) => {
+    if (!connector || !address) return;
+    setMarkingId(j.id);
+    try {
+      await updateJob(j, { status: 'FILLED' }, connector, address);
+      toast.success('Marked as filled.');
+      refreshJobs();
+    } catch {
+      toast.error('Failed to update.');
+    } finally {
+      setMarkingId(null);
+    }
+  };
 
   useEffect(() => {
     if (!isConnected || !walletAddress) { setLoading(false); return; }
@@ -39,17 +66,15 @@ export default function DashboardPage() {
     });
   }, [isConnected, walletAddress]);
 
-  const filteredJobs = statusFilter === 'ALL' ? jobs : jobs.filter(j => j.status === statusFilter);
-
   if (!isConnected) {
     return (
-      <div className="container mx-auto px-4 py-16">
+      <div className="container mx-auto px-4 py-16 max-w-6xl">
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="text-center max-w-md mx-auto">
-          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
-            <Wallet className="h-8 w-8 text-primary" />
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Wallet className="h-8 w-8" />
           </div>
-          <h1 className="font-display text-2xl font-bold text-foreground">Connect Your Wallet</h1>
-          <p className="text-muted-foreground mt-2">Connect your wallet to create a company profile and manage job listings.</p>
+          <h1 className="text-2xl font-bold text-foreground">Connect Your Wallet</h1>
+          <p className="text-muted-foreground mt-2">Connect to create a company and post jobs.</p>
           <Button className="mt-6" size="lg" onClick={connect}>
             <Wallet className="h-4 w-4 mr-2" /> Connect Wallet
           </Button>
@@ -59,7 +84,7 @@ export default function DashboardPage() {
   }
 
   if (loading) return (
-    <div className="container mx-auto px-4 py-8 space-y-4">
+    <div className="container mx-auto px-4 py-8 max-w-6xl space-y-4">
       <Skeleton className="h-32 w-full rounded-lg" />
       <Skeleton className="h-64 w-full rounded-lg" />
     </div>
@@ -67,15 +92,15 @@ export default function DashboardPage() {
 
   if (!company) {
     return (
-      <div className="container mx-auto px-4 py-16">
+      <div className="container mx-auto px-4 py-16 max-w-6xl">
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="text-center max-w-md mx-auto">
-          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
-            <Building2 className="h-8 w-8 text-primary" />
+          <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <Building2 className="h-8 w-8" />
           </div>
-          <h1 className="font-display text-2xl font-bold text-foreground">Create Your Company Profile</h1>
-          <p className="text-muted-foreground mt-2">Set up your company profile to start posting jobs on the decentralized job board.</p>
-          <Button className="mt-6" size="lg" asChild>
-            <Link to="/dashboard/company">Create Company Profile</Link>
+          <h1 className="text-2xl font-bold text-foreground">Create Your Company</h1>
+          <p className="text-muted-foreground mt-2">Create a company to start posting jobs.</p>
+          <Button className="mt-6" size="lg" onClick={() => navigate('/dashboard/company')}>
+            Create Company
           </Button>
         </motion.div>
       </div>
@@ -83,107 +108,84 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-8 max-w-6xl">
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-        {/* Company card */}
-        <div className="rounded-xl border bg-card p-6 mb-8 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            {company.logoUrl && <img src={company.logoUrl} alt={company.name} className="h-14 w-14 rounded-xl object-cover" />}
-            <div>
-              <h1 className="font-display text-xl font-bold text-foreground">{company.name}</h1>
-              <p className="text-sm text-muted-foreground">{company.location || 'No location set'}</p>
+        <div className="rounded-lg border border-border bg-card p-6 mb-8">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex items-center gap-4">
+              {company.logoUrl && <img src={company.logoUrl} alt={company.name} className="h-14 w-14 rounded-lg object-cover border border-border" />}
+              <div>
+                <h1 className="text-xl font-bold text-foreground">{company.name}</h1>
+                {company.txHash && (
+                  <a
+                    href={`https://explorer.kaolin.hoodi.arkiv.network/tx/${company.txHash}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-sm text-primary hover:underline inline-flex items-center gap-1 mt-1"
+                  >
+                    View on Arkiv <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
             </div>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/dashboard/company/edit">
+                <Pencil className="h-4 w-4 mr-1" /> Edit company
+              </Link>
+            </Button>
           </div>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/dashboard/company"><Edit className="h-4 w-4 mr-1" /> Edit</Link>
-          </Button>
         </div>
 
-        {/* Jobs header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <h2 className="font-display text-xl font-bold text-foreground">My Job Listings</h2>
+          <p className="section-heading">Your Jobs</p>
           <Button asChild>
-            <Link to="/dashboard/jobs/new"><Plus className="h-4 w-4 mr-1" /> Post a New Job</Link>
+            <Link to="/dashboard/jobs/new"><Plus className="h-4 w-4 mr-1" /> Post a Job</Link>
           </Button>
         </div>
 
-        {/* Status filter */}
-        <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
-          {statusFilters.map(sf => (
-            <button
-              key={sf.value}
-              onClick={() => setStatusFilter(sf.value)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap ${
-                statusFilter === sf.value
-                  ? 'bg-primary text-primary-foreground'
-                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
-              }`}
-            >
-              {sf.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Jobs list */}
-        {filteredJobs.length === 0 ? (
-          <div className="text-center py-12 rounded-xl border bg-card">
-            <p className="text-muted-foreground">No job listings found.</p>
-            <Button variant="outline" className="mt-3" asChild>
-              <Link to="/dashboard/jobs/new"><Plus className="h-4 w-4 mr-1" /> Create your first listing</Link>
+        {jobs.length === 0 ? (
+          <div className="rounded-lg border border-border bg-card p-12 text-center">
+            <p className="text-muted-foreground">No jobs yet.</p>
+            <Button className="mt-3" asChild>
+              <Link to="/dashboard/jobs/new"><Plus className="h-4 w-4 mr-1" /> Post your first job</Link>
             </Button>
           </div>
         ) : (
-          <div className="rounded-xl border bg-card overflow-hidden">
-            {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b bg-muted/50">
-                    <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Title</th>
-                    <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Status</th>
-                    <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Created</th>
-                    <th className="text-left text-xs font-medium text-muted-foreground px-4 py-3">Expires</th>
-                    <th className="text-right text-xs font-medium text-muted-foreground px-4 py-3">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredJobs.map(j => (
-                    <tr key={j.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-3">
-                        <Link to={`/jobs/${j.id}`} className="font-medium text-foreground hover:text-primary transition-colors">
-                          {j.title}
-                        </Link>
-                        <p className="text-xs text-muted-foreground">{j.discipline}</p>
-                      </td>
-                      <td className="px-4 py-3"><StatusBadge status={j.status} /></td>
-                      <td className="px-4 py-3 text-sm text-muted-foreground">{formatDistanceToNow(new Date(j.createdAt), { addSuffix: true })}</td>
-                      <td className="px-4 py-3 text-sm text-muted-foreground">{format(new Date(j.expiresAt), 'MMM d, yyyy')}</td>
-                      <td className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm" asChild>
-                          <Link to={`/dashboard/jobs/${j.id}/edit`}><Edit className="h-3.5 w-3.5" /></Link>
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile cards */}
-            <div className="md:hidden divide-y">
-              {filteredJobs.map(j => (
-                <div key={j.id} className="p-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <Link to={`/jobs/${j.id}`} className="font-medium text-foreground hover:text-primary">{j.title}</Link>
-                      <p className="text-xs text-muted-foreground mt-0.5">{j.discipline} · {formatDistanceToNow(new Date(j.createdAt), { addSuffix: true })}</p>
-                    </div>
+          <div className="rounded-lg border border-border bg-card overflow-hidden">
+            <div className="divide-y divide-border">
+              {jobs.map(j => (
+                <div key={j.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex-1 min-w-0 flex items-center gap-3 flex-wrap">
+                    <Link to={`/jobs/${j.id}`} className="font-medium text-foreground hover:text-primary truncate">
+                      {j.title}
+                    </Link>
                     <StatusBadge status={j.status} />
+                    {flagCounts[j.id] > 0 && (
+                      <span className="text-xs text-amber-600 dark:text-amber-500 flex items-center gap-1">
+                        <Flag className="h-3.5 w-3.5" /> Flagged {flagCounts[j.id]}×
+                      </span>
+                    )}
                   </div>
-                  <div className="flex gap-2 mt-3">
-                    <Button variant="outline" size="sm" asChild>
-                      <Link to={`/dashboard/jobs/${j.id}/edit`}><Edit className="h-3.5 w-3.5 mr-1" /> Edit</Link>
+                  <p className="text-xs text-muted-foreground w-full sm:w-auto sm:order-3 sm:w-auto">
+                    {formatDistanceToNow(new Date(j.createdAt), { addSuffix: true })}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link to={`/dashboard/jobs/${j.id}/edit`}>
+                        <Pencil className="h-4 w-4 mr-1" /> Edit
+                      </Link>
                     </Button>
+                    {j.status === 'ACTIVE' && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleMarkFilled(j)}
+                        disabled={!!markingId}
+                      >
+                        <CheckCircle className="h-4 w-4 mr-1" />
+                        {markingId === j.id ? 'Updating...' : 'Mark as filled'}
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}

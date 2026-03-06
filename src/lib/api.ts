@@ -1,255 +1,527 @@
+/**
+ * API layer — Arkiv only. No mocks.
+ * Built following ArkEve patterns: app namespace, jsonToPayload, ExpirationTime, orderBy.
+ */
 import type {
-  Company, JobListing, JobFiltersType, JobStatus,
-  CreateCompanyPayload, UpdateCompanyPayload,
-  CreateJobPayload, UpdateJobPayload,
+  Company,
+  JobListing,
+  JobFiltersType,
+  JobStatus,
+  CreateCompanyPayload,
+  CreateJobPayload,
+  Flag,
 } from './types';
+import type { Connector } from 'wagmi';
+import { publicClient, getArkivWalletClient } from './arkivClient';
+import { eq } from '@arkiv-network/sdk/query';
+import { jsonToPayload, ExpirationTime } from '@arkiv-network/sdk/utils';
+import type { Entity, Attribute } from '@arkiv-network/sdk';
+import type { Hex } from 'viem';
 
-const delay = (ms = 300) => new Promise(r => setTimeout(r, ms));
+const APP_PREFIX = 'arkiv-jobs';
+const COMPANY_TYPE = 'company';
+const JOB_TYPE = 'job';
+const FLAG_TYPE = 'flag';
 
-// ── Mock Data ──────────────────────────────────────────────
+export const EXPIRY = {
+  COMPANY: ExpirationTime.fromDays(365),
+  JOB_BUFFER_DAYS: 30,
+  FLAG: ExpirationTime.fromDays(365),
+};
 
-const companies: Company[] = [
-  {
-    id: 'c1', name: 'Arkiv Labs',
-    logoUrl: 'https://api.dicebear.com/9.x/initials/svg?seed=AL&backgroundColor=0d9488',
-    websiteUrl: 'https://arkiv.dev', location: 'San Francisco, CA',
-    bio: 'Building the future of decentralized data infrastructure. Arkiv enables developers to store, query, and own their data on-chain with the simplicity of a traditional database.',
-    createdAt: '2024-11-01T00:00:00Z',
-  },
-  {
-    id: 'c2', name: 'ChainGuard Security',
-    logoUrl: 'https://api.dicebear.com/9.x/initials/svg?seed=CG&backgroundColor=3b82f6',
-    websiteUrl: 'https://chainguard.io', location: 'Remote',
-    bio: 'Industry-leading smart contract auditing and blockchain security consultancy. We protect over $2B in on-chain assets.',
-    createdAt: '2024-10-15T00:00:00Z',
-  },
-  {
-    id: 'c3', name: 'DecentraWork',
-    logoUrl: 'https://api.dicebear.com/9.x/initials/svg?seed=DW&backgroundColor=8b5cf6',
-    websiteUrl: 'https://decentrawork.xyz', location: 'Berlin, Germany',
-    bio: 'Decentralized talent marketplace connecting Web3 companies with top-tier developers, designers, and creators worldwide.',
-    createdAt: '2024-12-01T00:00:00Z',
-  },
-  {
-    id: 'c4', name: 'Neon Protocol',
-    logoUrl: 'https://api.dicebear.com/9.x/initials/svg?seed=NP&backgroundColor=f59e0b',
-    websiteUrl: 'https://neonprotocol.io', location: 'Singapore',
-    bio: 'Next-generation DeFi infrastructure enabling cross-chain liquidity and composable financial primitives.',
-    createdAt: '2024-09-20T00:00:00Z',
-  },
-];
+function daysUntil(dateStr: string, bufferDays: number): number {
+  const target = new Date(dateStr);
+  const now = new Date();
+  const diffMs = target.getTime() - now.getTime() + bufferDays * 86400000;
+  return Math.max(1, Math.ceil(diffMs / 86400000));
+}
 
-const now = new Date();
-const daysAgo = (d: number) => new Date(now.getTime() - d * 86400000).toISOString();
-const daysFromNow = (d: number) => new Date(now.getTime() + d * 86400000).toISOString();
+/** Ensure entity key is 0x-prefixed for getEntity. */
+function toHexKey(id: string): Hex {
+  const s = id.startsWith('0x') ? id : `0x${id}`;
+  return s as Hex;
+}
 
-const jobs: JobListing[] = [
-  {
-    id: 'j1', companyId: 'c1', title: 'Senior Frontend Engineer',
-    description: 'Join Arkiv Labs to build the next-generation data explorer and developer dashboard.\n\nYou will work on our React-based web application, designing intuitive interfaces for complex blockchain data queries. We value clean code, accessibility, and performance.\n\nRequirements:\n• 5+ years of frontend experience with React and TypeScript\n• Experience with data visualization libraries\n• Understanding of Web3 concepts and wallet integrations\n• Strong eye for design and UX\n\nNice to have:\n• Experience with GraphQL\n• Contributions to open-source projects\n• Familiarity with on-chain data indexing',
-    applyUrl: 'https://arkiv.dev/careers/frontend', locationType: 'REMOTE',
-    employmentType: 'FULL_TIME', seniority: 'SENIOR', discipline: 'Frontend',
-    salaryRange: '$140k – $180k', status: 'ACTIVE',
-    createdAt: daysAgo(3), expiresAt: daysFromNow(57),
-  },
-  {
-    id: 'j2', companyId: 'c1', title: 'Smart Contract Developer',
-    description: 'Design and implement smart contracts for our decentralized data layer.\n\nYou will architect and code Solidity contracts that power Arkiv\'s on-chain storage and query system. Security and gas efficiency are top priorities.\n\nRequirements:\n• 3+ years Solidity development\n• Deep understanding of EVM internals\n• Experience with Hardhat or Foundry\n• Track record of audited, production-deployed contracts',
-    applyUrl: 'https://arkiv.dev/careers/solidity', locationType: 'HYBRID',
-    employmentType: 'FULL_TIME', seniority: 'MID', discipline: 'Smart Contracts',
-    salaryRange: '$130k – $170k', status: 'ACTIVE',
-    createdAt: daysAgo(7), expiresAt: daysFromNow(53),
-  },
-  {
-    id: 'j3', companyId: 'c1', title: 'Product Designer',
-    description: 'Shape the user experience of Arkiv\'s developer tools and data platform.\n\nWe need a designer who can translate complex technical concepts into elegant, intuitive interfaces. You\'ll work closely with engineering and product teams.\n\nRequirements:\n• 3+ years product design experience\n• Strong portfolio showing complex tool design\n• Proficiency in Figma\n• Experience with design systems',
-    applyUrl: 'https://arkiv.dev/careers/design', locationType: 'ONSITE',
-    employmentType: 'FULL_TIME', seniority: 'MID', discipline: 'Design',
-    salaryRange: '$120k – $150k', status: 'ACTIVE',
-    createdAt: daysAgo(5), expiresAt: daysFromNow(55),
-  },
-  {
-    id: 'j4', companyId: 'c2', title: 'Security Auditor',
-    description: 'Conduct comprehensive security audits of smart contracts and DeFi protocols.\n\nYou will review codebases, identify vulnerabilities, write detailed audit reports, and work with clients to remediate issues.\n\nRequirements:\n• Expert-level Solidity knowledge\n• Experience with formal verification tools\n• Published vulnerability disclosures or audit reports\n• Strong technical writing skills',
-    applyUrl: 'https://chainguard.io/careers/auditor', locationType: 'REMOTE',
-    employmentType: 'CONTRACT', seniority: 'SENIOR', discipline: 'Security',
-    salaryRange: '$200/hr', status: 'ACTIVE',
-    createdAt: daysAgo(1), expiresAt: daysFromNow(29),
-  },
-  {
-    id: 'j5', companyId: 'c2', title: 'Lead Blockchain Engineer',
-    description: 'Lead our engineering team in building automated security analysis tools for smart contracts.\n\nRequirements:\n• 7+ years software engineering, 3+ in blockchain\n• Experience leading engineering teams\n• Deep knowledge of multiple blockchain architectures\n• Published research or tooling in the security space',
-    applyUrl: 'https://chainguard.io/careers/lead', locationType: 'REMOTE',
-    employmentType: 'FULL_TIME', seniority: 'LEAD', discipline: 'Backend',
-    salaryRange: '$180k – $220k', status: 'ACTIVE',
-    createdAt: daysAgo(10), expiresAt: daysFromNow(50),
-  },
-  {
-    id: 'j6', companyId: 'c3', title: 'Junior Web3 Developer',
-    description: 'Start your Web3 career with our 6-month internship program.\n\nYou\'ll learn blockchain development from experienced mentors while contributing to our decentralized hiring platform.\n\nRequirements:\n• Basic understanding of JavaScript/TypeScript\n• Curiosity about blockchain technology\n• Strong problem-solving skills\n• Currently enrolled in CS program or recent graduate',
-    applyUrl: 'https://decentrawork.xyz/internship', locationType: 'REMOTE',
-    employmentType: 'INTERNSHIP', seniority: 'JUNIOR', discipline: 'Full Stack',
-    salaryRange: '$3k/month stipend', status: 'ACTIVE',
-    createdAt: daysAgo(2), expiresAt: daysFromNow(28),
-  },
-  {
-    id: 'j7', companyId: 'c3', title: 'Full Stack Engineer',
-    description: 'Build and scale our decentralized talent marketplace.\n\nYou will work across the stack—from React frontends to Node.js APIs to on-chain integrations.\n\nRequirements:\n• 3+ years full stack development\n• React, Node.js, PostgreSQL\n• Experience with blockchain integrations\n• Familiarity with IPFS or decentralized storage',
-    applyUrl: 'https://decentrawork.xyz/careers/fullstack', locationType: 'HYBRID',
-    employmentType: 'FULL_TIME', seniority: 'MID', discipline: 'Full Stack',
-    salaryRange: '€70k – €95k', status: 'ACTIVE',
-    createdAt: daysAgo(14), expiresAt: daysFromNow(46),
-  },
-  {
-    id: 'j8', companyId: 'c4', title: 'DevOps Engineer',
-    description: 'Manage and scale infrastructure for our DeFi protocol.\n\nYou\'ll handle node operations, CI/CD pipelines, monitoring, and incident response for high-availability blockchain infrastructure.\n\nRequirements:\n• 4+ years DevOps/SRE experience\n• Kubernetes, Terraform, AWS\n• Experience running blockchain nodes\n• On-call experience',
-    applyUrl: 'https://neonprotocol.io/careers/devops', locationType: 'ONSITE',
-    employmentType: 'FULL_TIME', seniority: 'SENIOR', discipline: 'DevOps',
-    salaryRange: 'SGD 120k – 160k', status: 'ACTIVE',
-    createdAt: daysAgo(6), expiresAt: daysFromNow(54),
-  },
-  {
-    id: 'j9', companyId: 'c4', title: 'Community Manager',
-    description: 'Grow and nurture the Neon Protocol community across Discord, Twitter, and governance forums.\n\nRequirements:\n• 2+ years community management in crypto/Web3\n• Excellent written communication\n• Experience with governance frameworks\n• Passion for DeFi',
-    applyUrl: 'https://neonprotocol.io/careers/community', locationType: 'REMOTE',
-    employmentType: 'PART_TIME', seniority: 'MID', discipline: 'Community',
-    salaryRange: '$50/hr', status: 'ACTIVE',
-    createdAt: daysAgo(4), expiresAt: daysFromNow(56),
-  },
-  {
-    id: 'j10', companyId: 'c4', title: 'Protocol Researcher',
-    description: 'Research and design novel DeFi mechanisms for cross-chain liquidity.\n\nRequirements:\n• PhD or equivalent research experience\n• Published work in cryptography, economics, or distributed systems\n• Proficiency in mathematical modeling\n• Ability to translate theory into implementable specifications',
-    applyUrl: 'https://neonprotocol.io/careers/research', locationType: 'REMOTE',
-    employmentType: 'FULL_TIME', seniority: 'LEAD', discipline: 'Research',
-    salaryRange: '$160k – $200k', status: 'ACTIVE',
-    createdAt: daysAgo(20), expiresAt: daysFromNow(40),
-  },
-  {
-    id: 'j11', companyId: 'c1', title: 'Technical Writer',
-    description: 'Create world-class documentation for Arkiv\'s developer platform.\n\nRequirements:\n• 2+ years technical writing\n• Experience documenting APIs and SDKs\n• Familiarity with developer tools\n• Ability to explain complex concepts simply',
-    applyUrl: 'https://arkiv.dev/careers/writer', locationType: 'REMOTE',
-    employmentType: 'PART_TIME', seniority: 'JUNIOR', discipline: 'Documentation',
-    salaryRange: '$45/hr', status: 'DRAFT',
-    createdAt: daysAgo(1), expiresAt: daysFromNow(59),
-  },
-  {
-    id: 'j12', companyId: 'c2', title: 'QA Engineer',
-    description: 'Build and maintain testing frameworks for smart contract security tools.\n\nRequirements:\n• 3+ years QA/testing experience\n• Experience with automated testing frameworks\n• Understanding of smart contract testing\n• Strong attention to detail',
-    applyUrl: 'https://chainguard.io/careers/qa', locationType: 'HYBRID',
-    employmentType: 'CONTRACT', seniority: 'MID', discipline: 'QA',
-    salaryRange: '$80/hr', status: 'FILLED',
-    createdAt: daysAgo(30), expiresAt: daysFromNow(30),
-  },
-];
+function getAttributeValue(entity: Entity, key: string): string {
+  const attr = entity.attributes?.find((a: Attribute) => a.key === key);
+  return attr ? String(attr.value) : '';
+}
 
-// ── Wallet → Company mapping (mock) ───────────────────────
-let walletCompanyMap: Record<string, string> = {};
-
-// ── API Functions ──────────────────────────────────────────
-
-export async function getJobs(filters?: JobFiltersType): Promise<JobListing[]> {
-  await delay();
-  let result = [...jobs].filter(j => j.status !== 'DRAFT');
-
-  if (filters) {
-    if (filters.search) {
-      const q = filters.search.toLowerCase();
-      result = result.filter(j => {
-        const company = companies.find(c => c.id === j.companyId);
-        return j.title.toLowerCase().includes(q) ||
-          j.description.toLowerCase().includes(q) ||
-          company?.name.toLowerCase().includes(q);
-      });
-    }
-    if (filters.locationType?.length) {
-      result = result.filter(j => filters.locationType!.includes(j.locationType));
-    }
-    if (filters.employmentType?.length) {
-      result = result.filter(j => filters.employmentType!.includes(j.employmentType));
-    }
-    if (filters.seniority?.length) {
-      result = result.filter(j => j.seniority && filters.seniority!.includes(j.seniority));
-    }
-    if (filters.status?.length) {
-      result = result.filter(j => filters.status!.includes(j.status));
-    }
-
-    switch (filters.sort) {
-      case 'oldest': result.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()); break;
-      case 'expiring': result.sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()); break;
-      default: result.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    }
+function parsePayload<T extends Record<string, unknown>>(entity: Entity): T {
+  try {
+    return (entity.toJson?.() ?? entity['toJson']?.()) as T;
+  } catch {
+    if (!entity.payload) return {} as T;
+    const text = new TextDecoder().decode(entity.payload);
+    return JSON.parse(text) as T;
   }
-  return result;
 }
 
+/** Map Arkiv Entity to Company. */
+function entityToCompany(entity: Entity): Company {
+  const data = parsePayload<{
+    name?: string;
+    logoUrl?: string;
+    websiteUrl?: string;
+    location?: string;
+    bio?: string;
+    createdAt?: string;
+    txHash?: string;
+  }>(entity);
+  return {
+    id: entity.key as string,
+    name: (data.name ?? getAttributeValue(entity, 'name') ?? '') as string,
+    logoUrl: data.logoUrl,
+    websiteUrl: data.websiteUrl,
+    location: data.location,
+    bio: data.bio,
+    createdAt: (data.createdAt ?? new Date().toISOString()) as string,
+    txHash: data.txHash,
+  };
+}
+
+/** Map Arkiv Entity to JobListing. */
+function entityToJob(entity: Entity): JobListing {
+  const data = parsePayload<{
+    companyId?: string;
+    title?: string;
+    description?: string;
+    applyUrl?: string;
+    locationType?: string;
+    employmentType?: string;
+    seniority?: string;
+    discipline?: string;
+    salaryRange?: string;
+    status?: string;
+    createdAt?: string;
+    expiresAt?: string;
+    txHash?: string;
+  }>(entity);
+  return {
+    id: entity.key as string,
+    companyId: (data.companyId ?? getAttributeValue(entity, 'companyId') ?? '') as string,
+    title: (data.title ?? getAttributeValue(entity, 'title') ?? '') as string,
+    description: (data.description ?? '') as string,
+    applyUrl: (data.applyUrl ?? '') as string,
+    locationType: (data.locationType ?? getAttributeValue(entity, 'locationType') ?? 'REMOTE') as JobListing['locationType'],
+    employmentType: (data.employmentType ?? getAttributeValue(entity, 'employmentType') ?? 'FULL_TIME') as JobListing['employmentType'],
+    seniority: ((data.seniority ?? getAttributeValue(entity, 'seniority')) || undefined) as JobListing['seniority'],
+    discipline: ((data.discipline ?? getAttributeValue(entity, 'discipline')) || undefined) as string | undefined,
+    salaryRange: ((data.salaryRange ?? getAttributeValue(entity, 'salaryRange')) || undefined) as string | undefined,
+    status: (data.status ?? getAttributeValue(entity, 'status') ?? 'ACTIVE') as JobStatus,
+    createdAt: (data.createdAt ?? new Date().toISOString()) as string,
+    expiresAt: (data.expiresAt ?? new Date().toISOString()) as string,
+    txHash: data.txHash,
+  };
+}
+
+/** Apply filters and sort to a job list. Search is NOT applied here — apply in UI with company names. */
+function applyJobFilters(list: JobListing[], filters?: JobFiltersType): JobListing[] {
+  let out = list.filter(j => j.status !== 'DRAFT');
+  if (!filters) return out;
+  if (filters.locationType?.length) {
+    out = out.filter(j => filters.locationType!.includes(j.locationType));
+  }
+  if (filters.employmentType?.length) {
+    out = out.filter(j => filters.employmentType!.includes(j.employmentType));
+  }
+  if (filters.seniority?.length) {
+    out = out.filter(j => j.seniority && filters.seniority!.includes(j.seniority));
+  }
+  if (filters.discipline) {
+    const d = filters.discipline.toLowerCase();
+    out = out.filter(j => j.discipline?.toLowerCase() === d);
+  }
+  if (filters.status?.length) {
+    out = out.filter(j => filters.status!.includes(j.status));
+  } else {
+    out = out.filter(j => j.status === 'ACTIVE');
+  }
+  switch (filters.sort) {
+    case 'oldest':
+      out.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      break;
+    case 'expiring':
+      out.sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime());
+      break;
+    default:
+      out.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+  return out;
+}
+
+/** Apply search (keyword across title, description). Use with company names in UI. */
+export function applySearch(
+  list: JobListing[],
+  search: string | undefined,
+  companyName?: string,
+): JobListing[] {
+  if (!search?.trim()) return list;
+  const q = search.toLowerCase().trim();
+  return list.filter(
+    j =>
+      j.title.toLowerCase().includes(q) ||
+      j.description.toLowerCase().includes(q) ||
+      (companyName && companyName.toLowerCase().includes(q)),
+  );
+}
+
+/** getJobs — Arkiv only. Returns [] on error. */
+export async function getJobs(filters?: JobFiltersType): Promise<JobListing[]> {
+  try {
+    const result = await publicClient
+      .buildQuery()
+      .where([eq('app', APP_PREFIX), eq('type', JOB_TYPE)])
+      .orderBy('createdAt', 'string', 'desc')
+      .withPayload(true)
+      .withAttributes(true)
+      .fetch();
+    const list = (result.entities ?? []).map((e: Entity) => entityToJob(e));
+    return applyJobFilters(list, filters);
+  } catch {
+    return [];
+  }
+}
+
+/** getJobById — Arkiv only. Returns undefined on error. */
 export async function getJobById(id: string): Promise<JobListing | undefined> {
-  await delay(200);
-  return jobs.find(j => j.id === id);
+  try {
+    const entity = await publicClient.getEntity(toHexKey(id));
+    if (getAttributeValue(entity, 'type') !== JOB_TYPE) return undefined;
+    return entityToJob(entity);
+  } catch {
+    return undefined;
+  }
 }
 
+/** getCompanyById — Arkiv only. Returns undefined on error. */
 export async function getCompanyById(id: string): Promise<Company | undefined> {
-  await delay(200);
-  return companies.find(c => c.id === id);
+  try {
+    const entity = await publicClient.getEntity(toHexKey(id));
+    if (getAttributeValue(entity, 'type') !== COMPANY_TYPE) return undefined;
+    return entityToCompany(entity);
+  } catch {
+    return undefined;
+  }
 }
 
+/** getCompanyJobs — Arkiv only. Returns [] when empty or on error. */
 export async function getCompanyJobs(companyId: string): Promise<JobListing[]> {
-  await delay(200);
-  return jobs.filter(j => j.companyId === companyId);
+  try {
+    const result = await publicClient
+      .buildQuery()
+      .where([eq('app', APP_PREFIX), eq('type', JOB_TYPE), eq('companyId', companyId)])
+      .orderBy('createdAt', 'string', 'desc')
+      .withPayload(true)
+      .withAttributes(true)
+      .fetch();
+    return (result.entities ?? []).map((e: Entity) => entityToJob(e));
+  } catch {
+    return [];
+  }
 }
 
+/** getCompanyByCurrentWallet — Arkiv only. Returns undefined when empty or on error. */
 export async function getCompanyByCurrentWallet(walletAddress: string): Promise<Company | undefined> {
-  await delay(200);
-  const companyId = walletCompanyMap[walletAddress];
-  if (!companyId) return undefined;
-  return companies.find(c => c.id === companyId);
+  try {
+    const result = await publicClient
+      .buildQuery()
+      .where([
+        eq('app', APP_PREFIX),
+        eq('type', COMPANY_TYPE),
+        eq('owner', walletAddress.toLowerCase()),
+      ])
+      .withPayload(true)
+      .withAttributes(true)
+      .fetch();
+    const entities = result.entities ?? [];
+    if (entities.length === 0) return undefined;
+    return entityToCompany(entities[0] as Entity);
+  } catch {
+    return undefined;
+  }
 }
 
-export async function createCompany(payload: CreateCompanyPayload, walletAddress: string): Promise<Company> {
-  await delay(400);
-  const newCompany: Company = {
-    ...payload,
-    id: `c${Date.now()}`,
-    createdAt: new Date().toISOString(),
+/** createCompany — Arkiv only. Throws on error. */
+export async function createCompany(
+  payload: CreateCompanyPayload,
+  connector: Connector,
+  walletAddress: `0x${string}`,
+): Promise<Company> {
+  const client = await getArkivWalletClient(connector, walletAddress);
+  const createdAt = new Date().toISOString();
+
+  const attrs = [
+    { key: 'app', value: APP_PREFIX },
+    { key: 'type', value: COMPANY_TYPE },
+    { key: 'name', value: payload.name },
+    { key: 'owner', value: walletAddress.toLowerCase() },
+  ];
+
+  const { entityKey, txHash } = await client.createEntity({
+    payload: jsonToPayload({ name: payload.name, createdAt }),
+    contentType: 'application/json',
+    attributes: attrs,
+    expiresIn: EXPIRY.COMPANY,
+  });
+
+  await client.updateEntity({
+    entityKey: entityKey as Hex,
+    payload: jsonToPayload({ name: payload.name, createdAt, txHash: txHash as string }),
+    contentType: 'application/json',
+    attributes: attrs,
+    expiresIn: EXPIRY.COMPANY,
+  });
+
+  return {
+    id: entityKey as string,
+    name: payload.name,
+    createdAt,
+    txHash: txHash as string,
   };
-  companies.push(newCompany);
-  walletCompanyMap[walletAddress] = newCompany.id;
-  return newCompany;
 }
 
-export async function updateCompany(id: string, payload: Partial<CreateCompanyPayload>): Promise<Company> {
-  await delay(400);
-  const idx = companies.findIndex(c => c.id === id);
-  if (idx === -1) throw new Error('Company not found');
-  companies[idx] = { ...companies[idx], ...payload };
-  return companies[idx];
-}
+/** createJob — Arkiv only. Throws on error. */
+export async function createJob(
+  payload: CreateJobPayload & { status?: JobStatus },
+  connector: Connector,
+  walletAddress: `0x${string}`,
+): Promise<JobListing> {
+  const client = await getArkivWalletClient(connector, walletAddress);
+  const status: JobStatus = payload.status ?? 'ACTIVE';
+  const createdAt = new Date().toISOString();
+  const expiryDays = daysUntil(payload.expiresAt, EXPIRY.JOB_BUFFER_DAYS);
 
-export async function createJob(payload: CreateJobPayload & { status?: JobStatus }): Promise<JobListing> {
-  await delay(400);
-  const newJob: JobListing = {
-    ...payload,
-    id: `j${Date.now()}`,
-    status: payload.status || 'ACTIVE',
-    createdAt: new Date().toISOString(),
+  const attributes: Attribute[] = [
+    { key: 'app', value: APP_PREFIX },
+    { key: 'type', value: JOB_TYPE },
+    { key: 'companyId', value: payload.companyId },
+    { key: 'title', value: payload.title },
+    { key: 'status', value: status },
+    { key: 'locationType', value: payload.locationType },
+    { key: 'employmentType', value: payload.employmentType },
+    { key: 'createdAt', value: createdAt },
+  ];
+  if (payload.seniority) attributes.push({ key: 'seniority', value: payload.seniority });
+  if (payload.discipline) attributes.push({ key: 'discipline', value: payload.discipline });
+
+  const payloadData = {
+    companyId: payload.companyId,
+    title: payload.title,
+    description: payload.description,
+    applyUrl: payload.applyUrl,
+    locationType: payload.locationType,
+    employmentType: payload.employmentType,
+    seniority: payload.seniority,
+    discipline: payload.discipline,
+    salaryRange: payload.salaryRange,
+    status,
+    createdAt,
+    expiresAt: payload.expiresAt,
   };
-  jobs.push(newJob);
-  return newJob;
+
+  const { entityKey, txHash } = await client.createEntity({
+    payload: jsonToPayload(payloadData),
+    contentType: 'application/json',
+    attributes,
+    expiresIn: ExpirationTime.fromDays(expiryDays),
+  });
+
+  await client.updateEntity({
+    entityKey: entityKey as Hex,
+    payload: jsonToPayload({ ...payloadData, txHash: txHash as string }),
+    contentType: 'application/json',
+    attributes,
+    expiresIn: ExpirationTime.fromDays(expiryDays),
+  });
+
+  return {
+    id: entityKey as string,
+    txHash: txHash as string,
+    companyId: payload.companyId,
+    title: payload.title,
+    description: payload.description,
+    applyUrl: payload.applyUrl,
+    locationType: payload.locationType,
+    employmentType: payload.employmentType,
+    seniority: payload.seniority,
+    discipline: payload.discipline,
+    salaryRange: payload.salaryRange,
+    status,
+    createdAt,
+    expiresAt: payload.expiresAt,
+  };
 }
 
-export async function updateJob(id: string, payload: UpdateJobPayload): Promise<JobListing> {
-  await delay(400);
-  const idx = jobs.findIndex(j => j.id === id);
-  if (idx === -1) throw new Error('Job not found');
-  jobs[idx] = { ...jobs[idx], ...payload };
-  return jobs[idx];
+/** updateCompany — Arkiv only. Caller must own the company (same wallet). Throws on error. */
+export async function updateCompany(
+  companyId: string,
+  updates: Partial<Pick<Company, 'name' | 'logoUrl' | 'websiteUrl' | 'location' | 'bio'>>,
+  connector: Connector,
+  walletAddress: `0x${string}`,
+): Promise<Company> {
+  const existing = await getCompanyById(companyId);
+  if (!existing) throw new Error('Company not found');
+  const client = await getArkivWalletClient(connector, walletAddress);
+  const merged = { ...existing, ...updates };
+  const attrs = [
+    { key: 'app', value: APP_PREFIX },
+    { key: 'type', value: COMPANY_TYPE },
+    { key: 'name', value: merged.name },
+    { key: 'owner', value: walletAddress.toLowerCase() },
+  ];
+  await client.updateEntity({
+    entityKey: toHexKey(companyId),
+    payload: jsonToPayload({
+      name: merged.name,
+      logoUrl: merged.logoUrl,
+      websiteUrl: merged.websiteUrl,
+      location: merged.location,
+      bio: merged.bio,
+      createdAt: merged.createdAt,
+      txHash: merged.txHash,
+    }),
+    contentType: 'application/json',
+    attributes: attrs,
+    expiresIn: EXPIRY.COMPANY,
+  });
+  return merged;
 }
 
-export async function updateJobStatus(id: string, status: JobStatus): Promise<JobListing> {
-  return updateJob(id, { status });
+/** updateJob — Arkiv only. Caller must own the company that owns the job. Throws on error. */
+export async function updateJob(
+  job: JobListing,
+  updates: Partial<Pick<JobListing, 'title' | 'description' | 'applyUrl' | 'locationType' | 'employmentType' | 'seniority' | 'discipline' | 'salaryRange' | 'status' | 'expiresAt'>>,
+  connector: Connector,
+  walletAddress: `0x${string}`,
+): Promise<JobListing> {
+  const client = await getArkivWalletClient(connector, walletAddress);
+  const merged = { ...job, ...updates };
+  const expiryDays = daysUntil(merged.expiresAt, EXPIRY.JOB_BUFFER_DAYS);
+  const attributes: Attribute[] = [
+    { key: 'app', value: APP_PREFIX },
+    { key: 'type', value: JOB_TYPE },
+    { key: 'companyId', value: merged.companyId },
+    { key: 'title', value: merged.title },
+    { key: 'status', value: merged.status },
+    { key: 'locationType', value: merged.locationType },
+    { key: 'employmentType', value: merged.employmentType },
+    { key: 'createdAt', value: merged.createdAt },
+  ];
+  if (merged.seniority) attributes.push({ key: 'seniority', value: merged.seniority });
+  if (merged.discipline) attributes.push({ key: 'discipline', value: merged.discipline });
+
+  const payloadData = {
+    companyId: merged.companyId,
+    title: merged.title,
+    description: merged.description,
+    applyUrl: merged.applyUrl,
+    locationType: merged.locationType,
+    employmentType: merged.employmentType,
+    seniority: merged.seniority,
+    discipline: merged.discipline,
+    salaryRange: merged.salaryRange,
+    status: merged.status,
+    createdAt: merged.createdAt,
+    expiresAt: merged.expiresAt,
+    txHash: merged.txHash,
+  };
+
+  await client.updateEntity({
+    entityKey: toHexKey(job.id),
+    payload: jsonToPayload(payloadData),
+    contentType: 'application/json',
+    attributes,
+    expiresIn: ExpirationTime.fromDays(expiryDays),
+  });
+
+  return merged;
 }
 
+/** getFeaturedJobs — Arkiv only. */
 export async function getFeaturedJobs(): Promise<JobListing[]> {
-  await delay(200);
-  return jobs.filter(j => j.status === 'ACTIVE').slice(0, 4);
+  const list = await getJobs();
+  const valid = list.filter(
+    j => j.status === 'ACTIVE' && j.title && j.companyId && j.locationType && j.employmentType,
+  );
+  valid.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  return valid.slice(0, 4);
+}
+
+/** createFlag — Arkiv only. Wallet required. Throws on error. */
+export async function createFlag(
+  jobId: string,
+  reason: string | undefined,
+  connector: Connector,
+  walletAddress: `0x${string}`,
+): Promise<Flag> {
+  const client = await getArkivWalletClient(connector, walletAddress);
+  const createdAt = new Date().toISOString();
+  const attrs: Attribute[] = [
+    { key: 'app', value: APP_PREFIX },
+    { key: 'type', value: FLAG_TYPE },
+    { key: 'jobId', value: jobId },
+    { key: 'flagger', value: walletAddress.toLowerCase() },
+    { key: 'createdAt', value: createdAt },
+  ];
+  const payloadData = { jobId, reason, createdAt };
+  const { entityKey, txHash } = await client.createEntity({
+    payload: jsonToPayload(payloadData),
+    contentType: 'application/json',
+    attributes: attrs,
+    expiresIn: EXPIRY.FLAG,
+  });
+  await client.updateEntity({
+    entityKey: entityKey as Hex,
+    payload: jsonToPayload({ ...payloadData, txHash: txHash as string }),
+    contentType: 'application/json',
+    attributes: attrs,
+    expiresIn: EXPIRY.FLAG,
+  });
+  return {
+    id: entityKey as string,
+    jobId,
+    reason,
+    createdAt,
+    flagger: walletAddress,
+    txHash: txHash as string,
+  };
+}
+
+/** getFlagsForJob — Arkiv only. Returns count of flags for a job. */
+export async function getFlagsForJob(jobId: string): Promise<number> {
+  try {
+    const result = await publicClient
+      .buildQuery()
+      .where([eq('app', APP_PREFIX), eq('type', FLAG_TYPE), eq('jobId', jobId)])
+      .withPayload(false)
+      .withAttributes(true)
+      .fetch();
+    return (result.entities ?? []).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** hasUserFlaggedJob — Arkiv only. Returns true if the wallet has already flagged this job. */
+export async function hasUserFlaggedJob(
+  walletAddress: string,
+  jobId: string,
+): Promise<boolean> {
+  try {
+    const result = await publicClient
+      .buildQuery()
+      .where([
+        eq('app', APP_PREFIX),
+        eq('type', FLAG_TYPE),
+        eq('jobId', jobId),
+        eq('flagger', walletAddress.toLowerCase()),
+      ])
+      .withPayload(false)
+      .withAttributes(true)
+      .fetch();
+    return (result.entities ?? []).length > 0;
+  } catch {
+    return false;
+  }
 }

@@ -1,73 +1,98 @@
-# Welcome to your Lovable project
+# Arkiv Jobs
 
-## Project info
+A **web3-native job board** where job postings, company profiles, and applications are owned by users and stored on [Arkiv](https://arkiv.network).
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+- **Companies** (wallet required): Create a company profile, post jobs, edit listings, mark as filled, and see flag counts.
+- **Job seekers** (no wallet needed): Browse and search jobs, filter by status/location/employment/discipline, view company profiles, apply via external links.
 
-## How can I edit this code?
+All company and job data is stored on Arkiv (Kaolin testnet); listings are verifiable on-chain.
 
-There are several ways of editing your application.
+---
 
-**Use Lovable**
+## Tech stack
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, shadcn/ui, Framer Motion
+- **Wallet:** RainbowKit + wagmi
+- **Data:** [Arkiv SDK](https://github.com/arkiv-network/arkiv-ts) (Kaolin testnet)
 
-Changes made via Lovable will be committed automatically to this repo.
+---
 
-**Use your preferred IDE**
+## Quick start
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+**Requirements:** Node.js 18+ and npm.
 
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
+```bash
+# Install dependencies
+npm install
 
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+# Run the dev server (frontend only)
 npm run dev
 ```
 
-**Edit a file directly in GitHub**
+Open [http://localhost:8080](http://localhost:8080).
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+---
 
-**Use GitHub Codespaces**
+## Wallet & network
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+- **Connect:** Use the header **Connect Wallet** (e.g. MetaMask).
+- **Network:** Switch to **Kaolin** (Arkiv testnet, chain ID `60138453025`).
+- **Test ETH:** [Kaolin faucet](https://kaolin.hoodi.arkiv.network/faucet/) if needed.
 
-## What technologies are used for this project?
+Only **companies** need a wallet (to create a profile and post/edit jobs). Job seekers can browse and apply without connecting.
 
-This project is built with:
+---
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+## Backend proxy (optional)
 
-## How can I deploy this project?
+If the browser gets `rpc method is not whitelisted` or `403` when creating/updating entities, use the local proxy so writes go through your server:
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
+1. Copy `.env.example` to `.env`.
+2. Set `ARKIV_PRIVATE_KEY` to a testnet wallet private key (fund it from the [faucet](https://kaolin.hoodi.arkiv.network/faucet)).
+3. Set `VITE_ARKIV_API_URL=http://localhost:3001`.
+4. Run frontend and proxy together:
 
-## Can I connect a custom domain to my Lovable project?
+```bash
+npm run dev:full
+```
 
-Yes, you can!
+The proxy runs at `http://localhost:3001` and performs Arkiv writes; the **owner** of each entity is still the connected user’s wallet.
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+---
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+## Features
+
+| Role | Features |
+|------|----------|
+| **Companies** | Create company profile · Post job (title, description, apply link, location/employment type, expiry 30/60/90 days, optional salary & discipline) · Edit job · Edit company · Mark job as filled · View flag count per job |
+| **Job seekers** | Browse jobs · Search by keyword (title, description, company name) · Filter by status (active/filled/expired), location, employment type, seniority, discipline · View job detail & company profile · Apply via external link |
+| **All** | Flag suspicious listings (wallet required); flag count visible to job poster |
+
+---
+
+## Scripts
+
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start Vite dev server (port 8080) |
+| `npm run dev:full` | Start dev server + backend proxy (port 3001) |
+| `npm run build` | Production build |
+| `npm run preview` | Preview production build |
+| `npm test` | Run tests |
+
+---
+
+## Project structure
+
+- `src/pages/` — Route pages (Jobs, JobDetail, Dashboard, CompanyForm, JobForm, etc.)
+- `src/components/` — UI (JobCard, JobFilters, StatusBadge, Layout, shadcn components)
+- `src/lib/api.ts` — Arkiv API (companies, jobs, flags)
+- `src/lib/arkivClient.ts` — Arkiv public + wallet client
+- `src/lib/types.ts` — Shared types
+- `server/index.mjs` — Optional proxy for Arkiv writes
+
+---
+
+## License
+
+MIT.

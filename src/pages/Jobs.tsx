@@ -1,9 +1,9 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { getJobs, getCompanyById } from '@/lib/api';
+import { getJobs, getCompanyById, applySearch } from '@/lib/api';
 import type { JobListing, Company, JobFiltersType } from '@/lib/types';
 import JobCard from '@/components/JobCard';
-import JobFilters from '@/components/JobFilters';
+import JobFilters, { FilterContent } from '@/components/JobFilters';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Briefcase } from 'lucide-react';
 
@@ -18,51 +18,52 @@ export default function JobsPage() {
       const withCompanies = await Promise.all(
         jbs.map(async j => ({ ...j, company: await getCompanyById(j.companyId) }))
       );
-      setJobs(withCompanies);
+      const searchFiltered = !filters.search?.trim()
+        ? withCompanies
+        : withCompanies.filter(
+            j =>
+              applySearch([j], filters.search, j.company?.name).length > 0
+          );
+      setJobs(searchFiltered);
       setLoading(false);
     });
   }, [filters]);
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-        <h1 className="font-display text-3xl font-bold text-foreground mb-2">Browse Jobs</h1>
-        <p className="text-muted-foreground mb-6">Find your next Web3 role. No wallet required.</p>
+    <div className="container mx-auto px-4 py-8 max-w-6xl">
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mb-8">
+        <h1 className="text-2xl md:text-3xl font-bold text-foreground">Browse Jobs</h1>
+        <p className="text-muted-foreground mt-1">Find your next role. No wallet required to browse.</p>
       </motion.div>
 
-      {/* Search + Sort (rendered by JobFilters) */}
-      <JobFilters
-        filters={filters}
-        onChange={setFilters}
-      />
-
-      <div className="flex gap-8">
-        {/* Desktop sidebar is inside JobFilters, re-rendered here */}
-        <div className="hidden md:block w-56 flex-shrink-0">
-          {/* Sidebar placeholder — actual sidebar rendered inside JobFilters */}
-        </div>
-
-        <div className="flex-1">
+      <div className="flex gap-8 mt-6">
+        <aside className="hidden md:block w-52 flex-shrink-0">
+          <div className="sticky top-24 rounded-lg border border-border bg-card p-4">
+            <FilterContent filters={filters} onChange={setFilters} />
+          </div>
+        </aside>
+        <div className="flex-1 min-w-0 space-y-4">
+          <JobFilters filters={filters} onChange={setFilters} />
           {loading ? (
             <div className="space-y-4">
-              {[1, 2, 3, 4].map(i => (
-                <Skeleton key={i} className="h-32 w-full rounded-lg" />
+              {[1, 2, 3, 4, 5].map(i => (
+                <Skeleton key={i} className="h-28 w-full rounded-lg" />
               ))}
             </div>
           ) : jobs.length === 0 ? (
-            <div className="text-center py-16">
-              <Briefcase className="h-12 w-12 text-muted-foreground/40 mx-auto mb-4" />
-              <h3 className="font-display text-lg font-semibold text-foreground">No jobs match your filters</h3>
-              <p className="text-sm text-muted-foreground mt-1">Try adjusting your search or filters.</p>
+            <div className="rounded-lg border border-border bg-card p-12 text-center">
+              <Briefcase className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
+              <h3 className="font-semibold text-foreground">No jobs match your filters</h3>
+              <p className="text-sm text-muted-foreground mt-1">Try adjusting search or filters.</p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3 mt-4">
               {jobs.map((j, i) => (
                 <motion.div
                   key={j.id}
-                  initial={{ opacity: 0, y: 10 }}
+                  initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.05 }}
+                  transition={{ delay: i * 0.03 }}
                 >
                   <JobCard job={j} company={j.company} />
                 </motion.div>

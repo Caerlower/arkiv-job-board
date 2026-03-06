@@ -11,6 +11,8 @@ export type Company = {
   location?: string;
   bio?: string;
   createdAt: string;
+  /** Transaction hash when created on Arkiv - use to verify on block explorer */
+  txHash?: string;
 };
 
 export type JobListing = {
@@ -27,6 +29,8 @@ export type JobListing = {
   status: JobStatus;
   createdAt: string;
   expiresAt: string;
+  /** Transaction hash when created on Arkiv - use to verify on block explorer */
+  txHash?: string;
 };
 
 export type JobFiltersType = {
@@ -39,7 +43,15 @@ export type JobFiltersType = {
   sort?: 'newest' | 'oldest' | 'expiring';
 };
 
-export type CreateCompanyPayload = Omit<Company, 'id' | 'createdAt'>;
-export type UpdateCompanyPayload = Partial<CreateCompanyPayload>;
+export type Flag = {
+  id: string;
+  jobId: string;
+  reason?: string;
+  createdAt: string;
+  /** Wallet that created the flag */
+  flagger?: string;
+  txHash?: string;
+};
+
+export type CreateCompanyPayload = { name: string };
 export type CreateJobPayload = Omit<JobListing, 'id' | 'createdAt' | 'status'> & { status?: JobStatus };
-export type UpdateJobPayload = Partial<CreateJobPayload>;

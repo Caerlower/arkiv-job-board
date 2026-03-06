@@ -10,7 +10,7 @@ const config: Record<JobStatus, { label: string; className: string }> = {
 export default function StatusBadge({ status }: { status: JobStatus }) {
   const c = config[status];
   return (
-    <span className={`inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full ${c.className}`}>
+    <span className={`inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-md ${c.className}`}>
       {c.label}
     </span>
   );
