@@ -1,5 +1,6 @@
 {
   "$schema": "https://ui.shadcn.com/schema.json",
+  "_project": "arkiv-jobs",
   "style": "default",
   "rsc": false,
   "tsx": true,
